@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#f4efe6"/>
+  <!-- libro parroquial abierto -->
+  <path d="M10 38c7-3 15-3 22 1v13c-7-4-15-4-22-1zM54 38c-7-3-15-3-22 1v13c7-4 15-4 22-1z" fill="none" stroke="#141413" stroke-width="2.4" stroke-linejoin="round"/>
+  <!-- tronco, ramas y raíces brotando del lomo -->
+  <g fill="none" stroke="#141413" stroke-width="2.1" stroke-linecap="round">
+    <path d="M32 39V16M32 28c-6-2-10-6-12-12M32 28c6-2 10-6 12-12M32 22c-4-2-7-5-8-9M32 22c4-2 7-5 8-9"/>
+    <path d="M32 52v5M32 53c-4 1-7 3-9 5M32 53c4 1 7 3 9 5" stroke-width="1.6" opacity=".7"/>
+  </g>
+  <!-- punto terracota focal -->
+  <circle cx="32" cy="39" r="3.4" fill="#c84b31"/>
+</svg>

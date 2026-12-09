@@ -1,0 +1,10 @@
+# ⚠️ Datos personales: NUNCA al repositorio
+*.raices.json
+*.ged
+data/
+private/
+backups/
+*.jpg
+*.jpeg
+*.pdf
+!app/icons/*
