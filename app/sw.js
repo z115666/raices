@@ -1,5 +1,5 @@
-// Service Worker: cache-first para funcionar offline. No cachea ni intercepta otros orígenes.
-const CACHE = 'raices-v0.4.0';
+// Service Worker v0.5.0: network-first con fallback offline a caché (siempre muestra la última versión).
+const CACHE = 'raices-v0.5.0';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/vault.js', 'js/sosa.js', 'js/gedcom.js', 'js/catalog.js',
@@ -18,10 +18,12 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+    fetch(e.request).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+      }
       return res;
-    }).catch(() => caches.match('index.html')))
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html')))
   );
 });

@@ -4,7 +4,7 @@ import { generationOf, fatherOf, motherOf, childOf, sexOf, relationLabel, pathLa
 import { toGedcom } from './gedcom.js';
 import { REPOSITORIES, SOURCE_TYPES } from './catalog.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const SCHEMA = 1;
 
 let state = null;     // documento en memoria (solo mientras está desbloqueado)
@@ -429,9 +429,9 @@ function renderPersons() {
   });
   const rows = filtered.map((n) => {
     const p = P[n], sc = personScore(n, p);
-    return `<a class="prow" href="#/persona/${n}" data-search="${esc((fullName(p) + ' ' + relationLabel(n) + ' ' + (p.birthPlace || '')).toLowerCase())}">
+    return `<a class="prow" href="#/persona/${n}" data-search="${esc((fullName(p) + ' ' + relationLabel(n) + ' ' + (p.birthPlace || '') + ' ' + (p.occupation || '') + ' ' + (p.highlights || '')).toLowerCase())}">
       <span class="avatar ${branchOf(n) || 'root'}">${esc(initials(p))}</span>
-      <span class="pmain"><strong>${esc(fullName(p))}</strong><small>${esc(relationLabel(n))} · Sosa ${n}${lifespan(p) ? ' · ' + esc(lifespan(p)) : ''}</small></span>
+      <span class="pmain"><strong>${esc(fullName(p))}</strong><small>${esc(relationLabel(n))} · Sosa ${n}${lifespan(p) ? ' · ' + esc(lifespan(p)) : ''}${p.occupation ? ' · ' + esc(p.occupation) : ''}</small></span>
       <span class="pstat"><span class="badge ${STATUS[p.status]?.cls || ''}">${esc(STATUS[p.status]?.label || 'Sin estado')}</span>
       <span class="mini-bar"><span data-w="${sc}"></span></span><small>${sc}%</small></span></a>`;
   }).join('');
@@ -478,6 +478,10 @@ function renderPerson(arg) {
         ${factRow('Nacimiento', p.birthDate, p.birthPlace)}${factRow('Bautismo', p.baptismDate, p.baptismPlace)}
         ${n > 1 ? factRow('Matrimonio', p.marriageDate, p.marriagePlace) : ''}${p.living ? '<div class="fact"><span>Defunción</span><strong>Vive</strong></div>' : factRow('Defunción', p.deathDate, p.deathPlace)}
       </div>
+      ${p.occupation || p.highlights ? `<div class="highlight-box">
+        ${p.occupation ? `<div><span class="lbl">Oficio / Profesión</span><strong>${esc(p.occupation)}</strong></div>` : ''}
+        ${p.highlights ? `<div><span class="lbl">Datos interesantes</span><p class="notes">${esc(p.highlights)}</p></div>` : ''}
+      </div>` : ''}
       <h3>Familia directa</h3><div class="chips">
         <span class="lbl">Padre</span>${personChip(fatherOf(n))}<span class="lbl">Madre</span>${personChip(motherOf(n))}
         ${n > 1 ? `<span class="lbl">Hijo/a en la línea</span>${personChip(childOf(n))}` : ''}</div>
@@ -493,7 +497,9 @@ function renderPerson(arg) {
 
 function sourceItem(s) {
   const url = safeUrl(s.url);
-  return `<li class="item"><div><strong>${esc(s.title || s.type)}</strong>
+  const img = /^data:image\//i.test(s.image || '') ? s.image : '';
+  return `<li class="item">${img ? `<button class="thumb-btn" data-action="view-img" data-id="${s.id}" title="Ver captura del registro"><img class="src-thumb" src="${img}" alt="Captura del registro"></button>` : ''}
+    <div><strong>${esc(s.title || s.type)}</strong>
     <small>${esc(s.type)}${s.repository ? ' · ' + esc(s.repository) : ''}${s.reference ? ' · ' + esc(s.reference) : ''}</small>
     <small class="q q-${esc(s.quality)}">${esc(QUALITY[s.quality] || '')}</small>
     ${s.sosa && location.hash.indexOf('/persona/') < 0 ? `<small>Persona: ${personChip(s.sosa)}</small>` : ''}</div>
@@ -623,10 +629,11 @@ function openPersonEditor(n) {
       ${n > 1 ? input('marriageDate', 'Fecha de matrimonio', p.marriageDate) + input('marriagePlace', 'Lugar de matrimonio', p.marriagePlace) : ''}
       ${input('deathDate', 'Fecha de defunción', p.deathDate)}
       ${input('deathPlace', 'Lugar de defunción', p.deathPlace)}
-      ${input('occupation', 'Oficio', p.occupation)}
+      ${input('occupation', 'Oficio / profesión', p.occupation, { ph: 'p. ej. Marino, labrador, maestro…' })}
       ${select('living', '¿Vive?', [['', 'No / desconocido'], ['1', 'Sí']], p.living ? '1' : '')}
       ${select('status', 'Certeza de la identificación', Object.entries(STATUS).map(([k, v]) => [k, v.label]), p.status || 'hipotesis', { wide: true })}
-      ${textarea('notes', 'Notas', p.notes, 'Tradición oral, dudas, pistas…')}
+      ${textarea('highlights', 'Datos interesantes / historia de vida', p.highlights, 'Anécdotas, cargos, servicio militar, migración…')}
+      ${textarea('notes', 'Notas de investigación', p.notes, 'Tradición oral, dudas, pistas…')}
     </div>
     <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`,
   async (d) => {
@@ -639,8 +646,30 @@ function openPersonEditor(n) {
   });
 }
 
+function compressImage(file, maxW = 1200) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width);
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function openSourceEditor(sosa, id) {
   const s = state.sources.find((x) => x.id === id) || { sosa, quality: 'original', type: SOURCE_TYPES[0] };
+  let pendingImg = s.image || '';
   openDialog(`<form class="dlg-body wide">
     <div class="dlg-head"><h2>${id ? 'Editar' : 'Nueva'} fuente${state.persons[s.sosa] ? ' · ' + esc(fullName(state.persons[s.sosa])) : ''}</h2>
     <button type="button" class="btn ghost sm" data-close>✕</button></div>
@@ -652,13 +681,31 @@ function openSourceEditor(sosa, id) {
       ${input('reference', 'Signatura / libro / folio', s.reference)}
       ${input('url', 'URL (opcional)', s.url, { type: 'url', wide: true })}
       ${input('consulted', 'Fecha de consulta', s.consulted, { type: 'date' })}
+      <label class="field wide"><span>Captura / imagen del registro (opcional, se comprime automáticamente)</span>
+        <input type="file" id="srcImgInput" accept="image/*">
+        <div id="srcImgPreview" class="row wrap" style="margin-top:.4rem">${pendingImg ? `<img class="src-thumb" src="${pendingImg}" alt=""><button type="button" class="btn ghost sm" id="clearSrcImg">Quitar imagen</button>` : ''}</div>
+      </label>
       ${textarea('notes', 'Transcripción / extracto', s.notes, 'Datos clave: padres, abuelos, padrinos, testigos…')}
     </div>
     <datalist id="repoList">${REPOSITORIES.flatMap((g) => g.items).map((r) => `<option value="${esc(r.name)}">`).join('')}</datalist>
     <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`,
   async (d) => {
+    d.image = pendingImg;
     if (id) Object.assign(s, d); else state.sources.push({ id: uid(), sosa, ...d, createdAt: new Date().toISOString() });
     await persist(); toast('Fuente guardada'); route();
+  });
+  const inp = $('#srcImgInput', dlg);
+  const prev = $('#srcImgPreview', dlg);
+  const bindClear = () => $('#clearSrcImg', prev)?.addEventListener('click', () => { pendingImg = ''; prev.innerHTML = ''; inp.value = ''; });
+  bindClear();
+  inp?.addEventListener('change', async () => {
+    if (!inp.files[0]) return;
+    prev.innerHTML = '<small class="muted">Comprimiendo imagen…</small>';
+    try {
+      pendingImg = await compressImage(inp.files[0]);
+      prev.innerHTML = `<img class="src-thumb" src="${pendingImg}" alt=""><button type="button" class="btn ghost sm" id="clearSrcImg">Quitar imagen</button>`;
+      bindClear();
+    } catch { prev.innerHTML = '<small class="err">No se pudo leer la imagen.</small>'; }
   });
 }
 
@@ -777,6 +824,17 @@ function bindGlobalEvents() {
       }
       case 'add-source': return openSourceEditor(sosa);
       case 'edit-source': return openSourceEditor(null, id);
+      case 'view-img': {
+        const s = state.sources.find((x) => x.id === id);
+        if (!s?.image) return;
+        openDialog(`<form class="dlg-body wide">
+          <div class="dlg-head"><div><small class="muted">${esc(s.repository || s.type)}</small><h2>${esc(s.title || 'Captura del registro')}</h2></div>
+          <button type="button" class="btn ghost sm" data-close>✕</button></div>
+          <img class="lightbox-img" src="${s.image}" alt="Captura del registro">
+          ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
+          <div class="dlg-actions">${safeUrl(s.url) ? `<a class="btn ghost" href="${esc(safeUrl(s.url))}" target="_blank" rel="noreferrer noopener">Abrir fuente original ↗</a>` : ''}<button class="btn primary">Cerrar</button></div></form>`, () => {});
+        return;
+      }
       case 'del-source':
         if (!(await confirmDialog('Eliminar fuente', '¿Seguro?'))) return;
         state.sources = state.sources.filter((s) => s.id !== id); await persist(); return route();
