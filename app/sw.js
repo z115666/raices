@@ -1,5 +1,5 @@
 // Service Worker: cache-first para funcionar offline. No cachea ni intercepta otros orígenes.
-const CACHE = 'raices-v0.3.2';
+const CACHE = 'raices-v0.4.0';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/vault.js', 'js/sosa.js', 'js/gedcom.js', 'js/catalog.js',

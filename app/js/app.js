@@ -1,10 +1,10 @@
-import { kvGet, kvSet, kvDel } from './db.js';
+import { kvGet, kvSet, kvDel, getGistConfig, setGistConfig, pullGist, pushGist } from './db.js';
 import { createKey, openKey, encryptWith, decryptWith } from './vault.js';
 import { generationOf, fatherOf, motherOf, childOf, sexOf, relationLabel, pathLabel, branchOf, genTitle, slotsInGen } from './sosa.js';
 import { toGedcom } from './gedcom.js';
 import { REPOSITORIES, SOURCE_TYPES } from './catalog.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.4.0';
 const SCHEMA = 1;
 
 let state = null;     // documento en memoria (solo mientras está desbloqueado)
@@ -252,6 +252,7 @@ function renderOnboarding() {
         ${input('p2', 'Repite la frase', '', { type: 'password', req: true, min: 10 })}
         <p class="err" id="err"></p>
         <button class="btn primary lg">Crear bóveda cifrada</button>
+        <button type="button" class="btn ghost" id="connectGistInit">Conectar mi GitHub Gist privado</button>
         <button type="button" class="btn link" id="noEnc">Continuar sin cifrar (no recomendado)</button>
       </form>
     </div></section>`;
@@ -265,6 +266,7 @@ function renderOnboarding() {
     await persist();
     start();
   };
+  $('#connectGistInit').onclick = () => openGistModal(true);
   $('#noEnc').onclick = async () => { session = null; state = emptyState(); await persist(); start(); };
 }
 
@@ -568,25 +570,33 @@ function renderSources() {
 
 function renderSettings() {
   const goal = +state.settings.goalGen;
-  return `<header class="page-head"><div><h1>Ajustes</h1><p class="muted">Privacidad, objetivo y copias de seguridad</p></div></header>
+  const gcfg = getGistConfig();
+  return `<header class="page-head"><div><span class="eyebrow">Configuración</span><h1>Ajustes y <span class="hl">privacidad.</span></h1><p class="muted">Cifrado, sincronización privada, objetivo y copias de seguridad.</p></div></header>
   <section class="grid two">
-    <div class="card"><h2>Privacidad</h2>
-      <p>${session ? '🔒 Tus datos están <strong>cifrados</strong> con AES-256-GCM.' : '⚠ Tus datos están <strong>sin cifrar</strong> en este navegador.'}</p>
+    <div class="card"><h2>Privacidad y cifrado</h2>
+      <p>${session ? 'Tus datos están <strong>cifrados</strong> con AES-256-GCM.' : 'Tus datos están <strong>sin cifrar</strong> en este navegador.'}</p>
       <div class="row wrap"><button class="btn primary" data-action="set-pass">${session ? 'Cambiar frase de paso' : 'Activar cifrado'}</button>
       ${session ? '<button class="btn ghost" data-action="remove-pass">Quitar cifrado</button><button class="btn ghost" data-action="lock">Bloquear ahora</button>' : ''}</div>
-      <p class="muted small">La app no realiza conexiones externas (CSP <code>connect-src 'self'</code>). Puedes comprobarlo en DevTools → Red.</p></div>
+      <p class="muted small">Sin analítica ni servidores propios. Solo se conecta a <code>api.github.com</code> si activas tu Gist privado.</p></div>
+    <div class="card"><h2>Sincronización automática (GitHub Gist)</h2>
+      <p>${gcfg ? `Conectado al Gist privado <code>${esc(gcfg.gistId.slice(0, 10))}…</code>` : 'Desactivada. Conecta tu propio Gist privado para sincronizar PC y móvil sin importar archivos.'}</p>
+      <div class="row wrap">
+        <button class="btn primary" data-action="config-gist">${gcfg ? 'Configurar / cambiar' : 'Conectar Gist privado'}</button>
+        ${gcfg ? '<button class="btn ghost" data-action="sync-gist">Sincronizar ahora</button><button class="btn ghost" data-action="disconnect-gist">Desconectar</button>' : ''}
+      </div>
+      <p class="muted small">El token se guarda solo en este dispositivo (<code>localStorage</code>) y requiere únicamente el permiso <code>gist</code>.</p></div>
     <div class="card"><h2>Objetivo</h2>
       <label class="field"><span>Generaciones a investigar</span><select id="goalGen">
       ${[3, 4, 5, 6, 7, 8, 9, 10, 12].map((g) => `<option value="${g}" ${g === goal ? 'selected' : ''}>${g} generaciones · ${2 ** (g + 1) - 1} personas</option>`).join('')}</select></label>
       <p class="muted small">Con registros parroquiales españoles es realista llegar a 8-10 generaciones (s. XVII).</p></div>
     <div class="card"><h2>Copias de seguridad</h2>
       <div class="stack">
-        <button class="btn primary" data-action="export-backup">⬇ Exportar copia ${session ? 'cifrada' : '(sin cifrar)'}</button>
-        <button class="btn ghost" data-action="import-backup">⬆ Importar copia</button>
-        <button class="btn ghost" data-action="export-gedcom">⬇ Exportar GEDCOM (sin cifrar)</button>
+        <button class="btn primary" data-action="export-backup">Exportar copia ${session ? 'cifrada' : '(sin cifrar)'}</button>
+        <button class="btn ghost" data-action="import-backup">Importar copia</button>
+        <button class="btn ghost" data-action="export-gedcom">Exportar GEDCOM (sin cifrar)</button>
         <input type="file" id="importFile" accept=".json,application/json" hidden>
       </div>
-      <p class="muted small">Guarda las copias fuera de carpetas sincronizadas públicas. El GEDCOM no va cifrado: trátalo como documento confidencial.</p></div>
+      <p class="muted small">Guarda las copias fuera de carpetas públicas. El GEDCOM no va cifrado.</p></div>
     <div class="card danger-zone"><h2>Zona peligrosa</h2>
       <button class="btn danger" data-action="wipe">Borrar todos los datos de este navegador</button>
       <p class="muted small">Versión ${VERSION} · esquema ${SCHEMA}</p></div>
@@ -670,6 +680,34 @@ function openTaskEditor(sosa, id) {
     d.sosa = d.sosa ? +d.sosa : null;
     if (id) Object.assign(t, d); else state.tasks.push({ id: uid(), ...d, createdAt: new Date().toISOString() });
     await persist(); toast('Tarea guardada'); route();
+  });
+}
+
+function openGistModal(fromOnboarding = false) {
+  const cur = getGistConfig() || { gistId: '', token: '' };
+  openDialog(`<form class="dlg-body">
+    <div class="dlg-head"><h2>Sincronización · GitHub Gist privado</h2><button type="button" class="btn ghost sm" data-close>✕</button></div>
+    <p class="muted small">Conecta tu Gist privado para sincronizar automáticamente PC y móvil. El token se guarda solo en este navegador.</p>
+    ${input('gistId', 'ID del Gist privado', cur.gistId, { req: true, ph: 'p. ej. a1b2c3d4e5f6…' })}
+    ${input('token', 'Token de GitHub (solo permiso gist)', cur.token, { type: 'password', req: true, ph: 'ghp_…' })}
+    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Conectar y sincronizar</button></div></form>`,
+  async (d) => {
+    setGistConfig(d);
+    try {
+      const remote = await pullGist();
+      if (remote) {
+        await kvSet('vault', remote);
+        if (remote.enc) { state = null; session = null; toast('Gist conectado · desbloquea tu bóveda'); return renderUnlock(remote.box); }
+        state = migrate(remote.data);
+        toast('Sincronizado desde tu Gist privado');
+        if (fromOnboarding) return start();
+        return route();
+      }
+      if (state) { await persist(); toast('Gist conectado y datos subidos'); return route(); }
+      toast('Gist vacío: crea tu bóveda');
+    } catch (err) {
+      toast('Error de conexión: ' + (err.message || 'revisa token/ID'));
+    }
   });
 }
 
@@ -772,6 +810,18 @@ function bindGlobalEvents() {
         if (!(await confirmDialog('Exportar GEDCOM', 'El archivo GEDCOM no va cifrado. Guárdalo en un lugar seguro.', false))) return;
         return download(`arbol-${new Date().toISOString().slice(0, 10)}.ged`, toGedcom(state), 'text/plain');
       case 'import-backup': return $('#importFile').click();
+      case 'config-gist': return openGistModal(false);
+      case 'sync-gist': {
+        try {
+          const remote = await pullGist();
+          if (remote && !remote.enc && remote.data?.updatedAt > (state.updatedAt || '')) {
+            state = migrate(remote.data); await persist(); toast('Actualizado desde Gist'); return route();
+          }
+          await persist(); toast('Sincronizado con Gist privado'); return route();
+        } catch (err) { return toast('Error al sincronizar: ' + (err.message || 'revisa red/token')); }
+      }
+      case 'disconnect-gist':
+        setGistConfig(null); toast('Gist desconectado'); return route();
       case 'wipe': return wipeAll();
     }
   });
